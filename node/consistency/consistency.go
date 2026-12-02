@@ -37,6 +37,7 @@ func New(
 		nodeID:          nodeID,
 		latencyLowerTH:  recoveryLatencyThreshold,
 		inflightLowerTH: recoveryInflightThreshold,
+		store:           store,
 	}
 }
 
@@ -72,6 +73,7 @@ func (s *consistency) HandleHeartBeat(ctx context.Context) {
 
 	fmt.Printf("inflight req count: %d - ", count)
 	fmt.Printf("p99 latency: %d - ", p99)
+	fmt.Println()
 
 	if p99 > s.latencyUpperTH && count > s.inflightUpperTH {
 		s.stabilizationCount = 0

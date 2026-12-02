@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"distributedkvstore/api"
 	"distributedkvstore/consistency"
 	"distributedkvstore/store"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -22,25 +24,15 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-var configuration = raft.Configuration{Servers: []raft.Server{
-	{ID: raft.ServerID("1"), Address: raft.ServerAddress(raft.ServerAddress("127.0.0.1:8081"))},
-	{ID: raft.ServerID("2"), Address: raft.ServerAddress(raft.ServerAddress("127.0.0.1:8082"))},
-	{ID: raft.ServerID("3"), Address: raft.ServerAddress(raft.ServerAddress("127.0.0.1:8083"))},
-}}
-
 func main() {
-	id, grpcPort, httpPort, latency, inflight := parseFlags()
+	flags := parseFlags()
 	notifyCh := make(chan bool, 1)
 	cfg := raft.DefaultConfig()
 	cfg.NotifyCh = notifyCh
 	//cfg.LogOutput = io.Discard
-	cfg.LocalID = raft.ServerID(fmt.Sprint(id))
-	servAddr, err := serverAddressByID(configuration, id)
-	if err != nil {
-		panic(err)
-	}
+	cfg.LocalID = raft.ServerID(fmt.Sprint(flags.id))
 
-	dataDir := filepath.Join("tmp", fmt.Sprintf("data-%d", id))
+	dataDir := filepath.Join("tmp", fmt.Sprintf("data-%d", flags.id))
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("unable to create data directory: %v", err)
 	}
@@ -59,13 +51,13 @@ func main() {
 	fsm := store.NewFSM()
 	inflightCounter := &consistency.InflightCounter{}
 	s := store.New(fsm)
-	c := consistency.New(latencyWindow, latency, int64(inflight), 500, 2, inflightCounter, s, id)
+	c := consistency.New(latencyWindow, flags.latencyTH, int64(flags.inflightTH), 500, 2, inflightCounter, s, flags.id)
 	dialOpts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithUnaryInterceptor(s.SetConsistencyInterceptor),
 	}
 	grpcServ := grpc.NewServer(grpc.UnaryInterceptor(s.HandleConsistencyInterceptor))
-	tm := grpcTrans.New(servAddr, dialOpts)
+	tm := grpcTrans.New(raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.grpcPort)), dialOpts)
 	tm.Register(grpcServ)
 	defer tm.Close()
 	go func() {
@@ -76,7 +68,7 @@ func main() {
 		}
 	}()
 	go func() {
-		lis, err := net.Listen("tcp", fmt.Sprintf(":%d", grpcPort))
+		lis, err := net.Listen("tcp", fmt.Sprintf(":%d", flags.grpcPort))
 		if err != nil {
 			log.Fatalf("failed to listen: %v", err)
 		}
@@ -102,23 +94,47 @@ func main() {
 	if err != nil {
 		log.Fatalf("unable to create raft node: %v", err)
 	}
-	if !hasState {
-		if err := r.BootstrapCluster(configuration).Error(); err != nil {
-			log.Fatalf("unable to bootstrap cluster: %v", err)
+	if !hasState && flags.bootstrap {
+		bootstrapCfg := raft.Configuration{Servers: []raft.Server{
+			{ID: cfg.LocalID, Address: raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.grpcPort))},
+		}}
+		if err := r.BootstrapCluster(bootstrapCfg).Error(); err != nil {
+			panic(err)
 		}
 	}
+	if !hasState && flags.leaderAddr != "" {
+		payload, err := json.Marshal(map[string]string{
+			"id":   strconv.Itoa(flags.id),
+			"addr": fmt.Sprintf("127.0.0.1:%d", flags.grpcPort),
+		})
+		if err != nil {
+			panic(err)
+		}
+		client := &http.Client{}
+		req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/voter", flags.leaderAddr), bytes.NewReader(payload))
+		if err != nil {
+			panic(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			panic(err)
+		}
+		defer resp.Body.Close()
+	}
 	serv := api.NewHTTPServer(s, latencyWindow, inflightCounter)
-	if err := http.ListenAndServe(fmt.Sprintf(":%d", httpPort), serv.Handler()); err != nil {
+	if err := http.ListenAndServe(fmt.Sprintf(":%d", flags.httpPort), serv.Handler()); err != nil {
 		log.Fatal("unable to start server")
 	}
 }
 
-func parseFlags() (int, int, int, int64, float64) {
+func parseFlags() flags {
 	id := flag.Int("id", 0, "Node ID")
 	grpcPort := flag.Int("grpc-port", 0, "GRPC listening port")
 	httpPort := flag.Int("http-port", 0, "HTTP listening port")
 	latencyThreshold := flag.Int64("latency-threshold", 1000, "p99 latency read threshold in ms")
 	inflightThreshold := flag.Float64("cpu-usage-threshold", 2, "cpu usage threshold in percent")
+	leaderAddr := flag.String("leader-address", "", "leader address")
+	bootstrap := flag.Bool("bootstrap", false, "bootstrap")
 	flag.Parse()
 
 	if *id == 0 {
@@ -130,7 +146,15 @@ func parseFlags() (int, int, int, int64, float64) {
 	if *httpPort == 0 {
 		log.Fatal("No HTTP port specified")
 	}
-	return *id, *grpcPort, *httpPort, *latencyThreshold, *inflightThreshold
+	return flags{
+		id:         *id,
+		grpcPort:   *grpcPort,
+		httpPort:   *httpPort,
+		latencyTH:  *latencyThreshold,
+		inflightTH: *inflightThreshold,
+		leaderAddr: *leaderAddr,
+		bootstrap:  *bootstrap,
+	}
 }
 
 func serverAddressByID(cfg raft.Configuration, id int) (raft.ServerAddress, error) {
@@ -141,4 +165,14 @@ func serverAddressByID(cfg raft.Configuration, id int) (raft.ServerAddress, erro
 		}
 	}
 	return "", fmt.Errorf("server ID %q not found in configuration", targetID)
+}
+
+type flags struct {
+	id         int
+	grpcPort   int
+	httpPort   int
+	latencyTH  int64
+	inflightTH float64
+	leaderAddr string
+	bootstrap  bool
 }

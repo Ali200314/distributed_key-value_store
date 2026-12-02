@@ -14,6 +14,7 @@ func (d *driver) Read(ctx context.Context, key string) (string, error) {
 		addr = d.next()
 	}
 
+	fmt.Printf("sending request to node at address: %s", addr)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s/values/%s", addr, key), http.NoBody)
 	if err != nil {
 		return "", err

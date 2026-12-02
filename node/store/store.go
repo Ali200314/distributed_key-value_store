@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,6 +32,7 @@ type Store interface {
 	LeaderAddress() string
 	SetRaft(r *raft.Raft)
 	SetConsistency(c int64)
+	AddVoter(id, addr string) error
 	HandleConsistencyInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error)
 	SetConsistencyInterceptor(
 		ctx context.Context,
@@ -50,6 +52,17 @@ type store struct {
 }
 
 func (s *store) SetConsistency(c int64) {
+	currCons := s.consistency.Load()
+	if currCons == c {
+		return
+	}
+
+	consStr := "any-node-read"
+	if c == LeaderRead {
+		consStr = "leader-only-read"
+	}
+
+	log.Printf("consistency changed to %s \n", consStr)
 	s.consistency.Store(c)
 }
 
@@ -131,6 +144,11 @@ func (s *store) LeaderAddress() string {
 	addrStr := []byte(string(addr))
 	addrStr[12] = '7'
 	return string(addrStr)
+}
+
+func (s *store) AddVoter(id, addr string) error {
+	f := s.raft.AddVoter(raft.ServerID(id), raft.ServerAddress(addr), 0, 0)
+	return f.Error()
 }
 
 func (s *store) SetRaft(r *raft.Raft) {

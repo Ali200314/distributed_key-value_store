@@ -42,6 +42,7 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux.HandleFunc("DELETE /values", h.Delete)
 	mux.HandleFunc("POST /values", h.Create)
 	mux.HandleFunc("GET /nodes", h.getNodes)
+	mux.HandleFunc("POST /voter", h.AddVoter)
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /leader", h.getLeader)
 	return h.middleware(mux)
@@ -61,15 +62,15 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	val, cons, err := h.store.Read(key)
-	if err != nil {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
 	consStr := "ANY_NODE_READ"
 	if cons == store.LeaderRead {
 		consStr = "LEADER_READ"
 	}
 	w.Header().Set("read-consistency", consStr)
+	if err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	if val == "" {
 		w.WriteHeader(http.StatusNotFound)
 	} else {
@@ -86,6 +87,7 @@ func (h *HTTPServer) Create(w http.ResponseWriter, req *http.Request) {
 	err := json.NewDecoder(req.Body).Decode(b)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
 	}
 	if err := h.store.Create(b.Key, b.Value); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -112,6 +114,7 @@ func (h *HTTPServer) Update(w http.ResponseWriter, req *http.Request) {
 	err := json.NewDecoder(req.Body).Decode(b)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
 	}
 	if err := h.store.Update(b.Key, b.Value); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -122,17 +125,39 @@ func (h *HTTPServer) Update(w http.ResponseWriter, req *http.Request) {
 
 func (h *HTTPServer) getNodes(w http.ResponseWriter, req *http.Request) {
 	addresses := h.store.NodeAddresses()
-	if err := json.NewEncoder(w).Encode(addresses); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+	payload, err := json.Marshal(addresses)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }
 
 func (h *HTTPServer) getLeader(w http.ResponseWriter, req *http.Request) {
-	if err := json.NewEncoder(w).Encode(h.store.LeaderAddress()); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+	payload, err := json.Marshal(h.store.LeaderAddress())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
+}
+
+func (h *HTTPServer) AddVoter(w http.ResponseWriter, req *http.Request) {
+	type voter struct {
+		Id   string `json:"id"`
+		Addr string `json:"addr"`
+	}
+	var v voter
+	err := json.NewDecoder(req.Body).Decode(&v)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+	if err := h.store.AddVoter(v.Id, v.Addr); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"log"
 	"strconv"
 	"strings"
 
@@ -13,8 +14,12 @@ func (s *store) HandleConsistencyInterceptor(ctx context.Context, req any, info 
 	if strings.HasSuffix(info.FullMethod, "/AppendEntries") {
 		if md, ok := metadata.FromIncomingContext(ctx); ok {
 			if vals := md.Get("consistency"); len(vals) > 0 {
+				currCons := s.consistency.Load()
 				c, _ := strconv.ParseInt(vals[0], 10, 32)
-				s.consistency.Store(c)
+				if currCons != c {
+					log.Println("consistency changed to ", currCons)
+					s.consistency.Store(c)
+				}
 			}
 		}
 	}
