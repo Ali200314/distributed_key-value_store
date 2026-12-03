@@ -1,31 +1,20 @@
 package api
 
 import (
-	"distributedkvstore/consistency"
+	"distributedkvstore/store"
 	"encoding/json"
 	"net/http"
-	"time"
 
-	"distributedkvstore/store"
-
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-var reads = promauto.NewCounter(prometheus.CounterOpts{
-	Name: "read_requests",
-})
-
 type HTTPServer struct {
-	store         store.Store
-	latencyWindow *consistency.Window
+	store store.Store
 }
 
-func NewHTTPServer(store store.Store, latencyWindow *consistency.Window) *HTTPServer {
+func NewHTTPServer(store store.Store) *HTTPServer {
 	return &HTTPServer{
-		store:         store,
-		latencyWindow: latencyWindow,
+		store: store,
 	}
 }
 
@@ -47,24 +36,12 @@ func (h *HTTPServer) Handler() http.Handler {
 }
 
 func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
-	start := time.Now()
-	reads.Inc()
-	defer func() {
-		latencyMs := time.Since(start).Milliseconds()
-		h.latencyWindow.RecordLatency(latencyMs)
-	}()
-	//time.Sleep(2 * time.Second)
 	key := req.PathValue("key")
 	if key == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	val, cons, err := h.store.Read(key)
-	consStr := "ANY_NODE_READ"
-	if cons == store.LeaderRead {
-		consStr = "LEADER_READ"
-	}
-	w.Header().Set("read-consistency", consStr)
+	val, err := h.store.Read(key)
 	if err != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return

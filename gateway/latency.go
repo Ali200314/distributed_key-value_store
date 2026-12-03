@@ -1,4 +1,4 @@
-package consistency
+package gateway
 
 import (
 	"container/ring"

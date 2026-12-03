@@ -1,42 +1,37 @@
-package consistency
+package gateway
 
 import (
 	"context"
-	"distributedkvstore/store"
 	"fmt"
+	"sync/atomic"
 	"time"
+)
+
+const (
+	LeaderRead  int64 = 0
+	AnyNodeRead int64 = 1
 )
 
 type consistency struct {
 	latencyWindow      *Window
 	shutdown           chan bool
 	latencyUpperTH     int64
-	nodeID             int
 	stabilizationCount int
 	latencyLowerTH     int64
-	store              store.Store
+	readMode           atomic.Int64
 }
 
-func New(
+func NewConsistency(
 	latencyWindow *Window,
 	latencyUpperTH int64,
 	latencyLowerTH int64,
-	store store.Store,
-	nodeID int,
-) Consistency {
+) *consistency {
 	return &consistency{
 		latencyWindow:  latencyWindow,
 		shutdown:       make(chan bool, 1),
 		latencyUpperTH: latencyUpperTH,
 		latencyLowerTH: latencyLowerTH,
-		nodeID:         nodeID,
-		store:          store,
 	}
-}
-
-type Consistency interface {
-	StartHeartbeat(context.Context)
-	StopHeartbeat()
 }
 
 func (s *consistency) StartHeartbeat(ctx context.Context) {
@@ -68,7 +63,7 @@ func (s *consistency) HandleHeartBeat(ctx context.Context) {
 
 	if p99 > s.latencyUpperTH {
 		s.stabilizationCount = 0
-		s.store.SetConsistency(store.AnyNodeRead)
+		s.readMode.Store(AnyNodeRead)
 		return
 	}
 
@@ -76,7 +71,7 @@ func (s *consistency) HandleHeartBeat(ctx context.Context) {
 		s.stabilizationCount++
 		if s.stabilizationCount >= 8 { // e.g., 8
 			s.stabilizationCount = 0
-			s.store.SetConsistency(store.LeaderRead)
+			s.readMode.Store(LeaderRead)
 		}
 	} else {
 		s.stabilizationCount = 0

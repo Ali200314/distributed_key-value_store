@@ -2,9 +2,7 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"distributedkvstore/api"
-	"distributedkvstore/consistency"
 	"distributedkvstore/store"
 	"encoding/json"
 	"flag"
@@ -15,13 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-
-	grpcTrans "github.com/Jille/raft-grpc-transport"
+	"time"
 
 	"github.com/hashicorp/raft"
 	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 func main() {
@@ -47,36 +42,17 @@ func main() {
 		log.Fatalf("unable to create bolt store: %v", err)
 	}
 	defer logStore.Close()
-	latencyWindow := consistency.NewLatencyWindow()
 	fsm := store.NewFSM()
 	s := store.New(fsm)
-	c := consistency.New(latencyWindow, 200, 100, s, flags.id)
-	dialOpts := []grpc.DialOption{
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithUnaryInterceptor(s.SetConsistencyInterceptor),
-	}
-	grpcServ := grpc.NewServer(grpc.UnaryInterceptor(s.HandleConsistencyInterceptor))
-	tm := grpcTrans.New(raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.grpcPort)), dialOpts)
-	tm.Register(grpcServ)
-	defer tm.Close()
-	go func() {
-		for isLeader := range notifyCh {
-			if isLeader {
-				c.StartHeartbeat(context.Background())
-			}
-		}
-	}()
-	go func() {
-		lis, err := net.Listen("tcp", fmt.Sprintf(":%d", flags.grpcPort))
-		if err != nil {
-			log.Fatalf("failed to listen: %v", err)
-		}
-		err = grpcServ.Serve(lis)
-		if err != nil {
-			log.Fatalf("failed to serve: %v", err)
-		}
-	}()
 	hasState, err := raft.HasExistingState(logStore, logStore, snapshots)
+	addr, err := net.ResolveTCPAddr("tcp", flags.grpcPort)
+	if err != nil {
+		panic(err)
+	}
+	transport, err := raft.NewTCPTransport(flags.grpcPort, addr, 3, 10*time.Second, os.Stderr)
+	if err != nil {
+		panic(err)
+	}
 	if err != nil {
 		log.Fatalf("unable to check for existing raft state: %v", err)
 	}
@@ -87,7 +63,7 @@ func main() {
 		logStore,
 		logStore,
 		snapshots,
-		tm.Transport(),
+		transport,
 	)
 	s.SetRaft(r)
 	if err != nil {
@@ -120,7 +96,7 @@ func main() {
 		}
 		defer resp.Body.Close()
 	}
-	serv := api.NewHTTPServer(s, latencyWindow)
+	serv := api.NewHTTPServer(s)
 	if err := http.ListenAndServe(fmt.Sprintf(":%d", flags.httpPort), serv.Handler()); err != nil {
 		log.Fatal("unable to start server")
 	}
@@ -128,7 +104,7 @@ func main() {
 
 func parseFlags() flags {
 	id := flag.Int("id", 0, "Node ID")
-	grpcPort := flag.Int("grpc-port", 0, "GRPC listening port")
+	grpcPort := flag.String("grpc-port", "", "GRPC listening port")
 	httpPort := flag.Int("http-port", 0, "HTTP listening port")
 	leaderAddr := flag.String("leader-address", "", "leader address")
 	bootstrap := flag.Bool("bootstrap", false, "bootstrap")
@@ -137,7 +113,7 @@ func parseFlags() flags {
 	if *id == 0 {
 		log.Fatal("No id specified")
 	}
-	if *grpcPort == 0 {
+	if *grpcPort == "" {
 		log.Fatal("No GRPC port specified")
 	}
 	if *httpPort == 0 {
@@ -154,7 +130,7 @@ func parseFlags() flags {
 
 type flags struct {
 	id         int
-	grpcPort   int
+	grpcPort   string
 	httpPort   int
 	leaderAddr string
 	bootstrap  bool
