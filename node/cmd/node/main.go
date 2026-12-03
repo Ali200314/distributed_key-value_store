@@ -49,9 +49,8 @@ func main() {
 	defer logStore.Close()
 	latencyWindow := consistency.NewLatencyWindow()
 	fsm := store.NewFSM()
-	inflightCounter := &consistency.InflightCounter{}
 	s := store.New(fsm)
-	c := consistency.New(latencyWindow, flags.latencyTH, int64(flags.inflightTH), 500, 2, inflightCounter, s, flags.id)
+	c := consistency.New(latencyWindow, 200, 100, s, flags.id)
 	dialOpts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithUnaryInterceptor(s.SetConsistencyInterceptor),
@@ -121,7 +120,7 @@ func main() {
 		}
 		defer resp.Body.Close()
 	}
-	serv := api.NewHTTPServer(s, latencyWindow, inflightCounter)
+	serv := api.NewHTTPServer(s, latencyWindow)
 	if err := http.ListenAndServe(fmt.Sprintf(":%d", flags.httpPort), serv.Handler()); err != nil {
 		log.Fatal("unable to start server")
 	}
@@ -131,8 +130,6 @@ func parseFlags() flags {
 	id := flag.Int("id", 0, "Node ID")
 	grpcPort := flag.Int("grpc-port", 0, "GRPC listening port")
 	httpPort := flag.Int("http-port", 0, "HTTP listening port")
-	latencyThreshold := flag.Int64("latency-threshold", 1000, "p99 latency read threshold in ms")
-	inflightThreshold := flag.Float64("cpu-usage-threshold", 2, "cpu usage threshold in percent")
 	leaderAddr := flag.String("leader-address", "", "leader address")
 	bootstrap := flag.Bool("bootstrap", false, "bootstrap")
 	flag.Parse()
@@ -150,29 +147,15 @@ func parseFlags() flags {
 		id:         *id,
 		grpcPort:   *grpcPort,
 		httpPort:   *httpPort,
-		latencyTH:  *latencyThreshold,
-		inflightTH: *inflightThreshold,
 		leaderAddr: *leaderAddr,
 		bootstrap:  *bootstrap,
 	}
-}
-
-func serverAddressByID(cfg raft.Configuration, id int) (raft.ServerAddress, error) {
-	targetID := raft.ServerID(strconv.Itoa(id))
-	for _, srv := range cfg.Servers {
-		if srv.ID == targetID {
-			return srv.Address, nil
-		}
-	}
-	return "", fmt.Errorf("server ID %q not found in configuration", targetID)
 }
 
 type flags struct {
 	id         int
 	grpcPort   int
 	httpPort   int
-	latencyTH  int64
-	inflightTH float64
 	leaderAddr string
 	bootstrap  bool
 }

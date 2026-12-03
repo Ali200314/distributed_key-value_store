@@ -18,16 +18,14 @@ var reads = promauto.NewCounter(prometheus.CounterOpts{
 })
 
 type HTTPServer struct {
-	store           store.Store
-	latencyWindow   *consistency.Window
-	inflightCounter *consistency.InflightCounter
+	store         store.Store
+	latencyWindow *consistency.Window
 }
 
-func NewHTTPServer(store store.Store, latencyWindow *consistency.Window, inflightCounter *consistency.InflightCounter) *HTTPServer {
+func NewHTTPServer(store store.Store, latencyWindow *consistency.Window) *HTTPServer {
 	return &HTTPServer{
-		store:           store,
-		latencyWindow:   latencyWindow,
-		inflightCounter: inflightCounter,
+		store:         store,
+		latencyWindow: latencyWindow,
 	}
 }
 
@@ -45,7 +43,7 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux.HandleFunc("POST /voter", h.AddVoter)
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /leader", h.getLeader)
-	return h.middleware(mux)
+	return mux
 }
 
 func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
