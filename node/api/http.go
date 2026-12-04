@@ -41,9 +41,15 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	val, err := h.store.Read(key)
+
+	consistency := req.URL.Query().Get("consistency")
+	if consistency == "" {
+		consistency = store.ConsistencyEventual
+	}
+
+	val, err := h.store.Read(key, consistency)
 	if err != nil {
-		w.WriteHeader(http.StatusForbidden)
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	if val == "" {

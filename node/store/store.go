@@ -11,17 +11,19 @@ import (
 
 var _raftTimeout = 5 * time.Minute
 
+type consistency = string
+
 const (
 	_set    = "set"
 	_delete = "delete"
 
-	LeaderRead  int64 = 0
-	AnyNodeRead int64 = 1
+	ConsistencyStrong   consistency = "strong"
+	ConsistencyEventual consistency = "eventual"
 )
 
 type Store interface {
 	Create(string, string) error
-	Read(string) (string, error)
+	Read(string, consistency) (string, error)
 	Delete(string) error
 	Update(string, string) error
 	NodeAddresses() []string
@@ -58,7 +60,22 @@ func (s *store) Create(key string, val string) error {
 	return s.raft.Apply(cmdMarshaled, _raftTimeout).Error()
 }
 
-func (s *store) Read(key string) (string, error) {
+func (s *store) Read(key string, cons consistency) (string, error) {
+	if s.raft.State() != raft.Leader && cons == ConsistencyStrong {
+		return "", errors.New("strong consistency not possible for follower")
+	}
+	if s.raft.State() == raft.Leader && cons == ConsistencyStrong {
+		if err := s.raft.VerifyLeader().Error(); err != nil {
+			return "", err
+		}
+		targetIdx := s.raft.LastIndex()
+		for {
+			if s.raft.AppliedIndex() >= targetIdx {
+				break
+			}
+		}
+	}
+
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	return s.fsm.Read(key), nil

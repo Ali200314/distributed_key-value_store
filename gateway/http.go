@@ -12,7 +12,7 @@ import (
 )
 
 type HTTPServer struct {
-	latencyWindow *Window
+	latencyWindow *latencyWindow
 	httpClient    *http.Client
 	nodeAddresses []string
 	leaderAddress string
@@ -20,7 +20,7 @@ type HTTPServer struct {
 	index         atomic.Int64
 }
 
-func NewHTTPServer(latencyWindow *Window, httpClient *http.Client, consistency *consistency, nodeAddresses []string, leaderAddress string) *HTTPServer {
+func NewHTTPServer(latencyWindow *latencyWindow, httpClient *http.Client, consistency *consistency, nodeAddresses []string, leaderAddress string) *HTTPServer {
 	return &HTTPServer{
 		latencyWindow: latencyWindow,
 		httpClient:    httpClient,
@@ -48,7 +48,7 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	start := time.Now()
 	defer func() {
 		latencyMs := time.Since(start).Milliseconds()
-		h.latencyWindow.RecordLatency(latencyMs)
+		h.latencyWindow.Record(latencyMs)
 	}()
 
 	key := req.PathValue("key")
@@ -58,10 +58,19 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	}
 
 	addr := h.leaderAddress
-	if h.consistency.readMode.Load() == AnyNodeRead {
+	cons := h.consistency.consistency.Load()
+	if cons == eventual {
 		addr = h.next()
 	}
-	req, err := http.NewRequestWithContext(req.Context(), http.MethodGet, fmt.Sprintf("http://%s/values/%s", addr, key), http.NoBody)
+	url := fmt.Sprintf("http://%s/values/%s", addr, key)
+	if addr == h.leaderAddress {
+		if cons == eventual {
+			url += "?consistency=eventual"
+		} else {
+			url += "?consistency=strong"
+		}
+	}
+	req, err := http.NewRequestWithContext(req.Context(), http.MethodGet, url, http.NoBody)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return

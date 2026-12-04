@@ -8,21 +8,20 @@ import (
 )
 
 const (
-	LeaderRead  int64 = 0
-	AnyNodeRead int64 = 1
+	strong   int64 = 0
+	eventual int64 = 1
 )
 
 type consistency struct {
-	latencyWindow      *Window
-	shutdown           chan bool
-	latencyUpperTH     int64
-	stabilizationCount int
-	latencyLowerTH     int64
-	readMode           atomic.Int64
+	latencyWindow  *latencyWindow
+	shutdown       chan bool
+	latencyUpperTH int64
+	latencyLowerTH int64
+	consistency    atomic.Int64
 }
 
 func NewConsistency(
-	latencyWindow *Window,
+	latencyWindow *latencyWindow,
 	latencyUpperTH int64,
 	latencyLowerTH int64,
 ) *consistency {
@@ -42,7 +41,7 @@ func (s *consistency) StartHeartbeat(ctx context.Context) {
 		for {
 			select {
 			case <-ticker.C:
-				s.HandleHeartBeat(ctx)
+				s.handleHeartBeat(ctx)
 			case <-s.shutdown:
 				return
 			}
@@ -54,7 +53,7 @@ func (s *consistency) StopHeartbeat() {
 	s.shutdown <- true
 }
 
-func (s *consistency) HandleHeartBeat(ctx context.Context) {
+func (s *consistency) handleHeartBeat(ctx context.Context) {
 
 	p99 := s.latencyWindow.PercentileMs(99.0)
 
@@ -62,18 +61,11 @@ func (s *consistency) HandleHeartBeat(ctx context.Context) {
 	fmt.Println()
 
 	if p99 > s.latencyUpperTH {
-		s.stabilizationCount = 0
-		s.readMode.Store(AnyNodeRead)
+		s.consistency.Store(eventual)
 		return
 	}
 
 	if p99 < s.latencyLowerTH {
-		s.stabilizationCount++
-		if s.stabilizationCount >= 8 { // e.g., 8
-			s.stabilizationCount = 0
-			s.readMode.Store(LeaderRead)
-		}
-	} else {
-		s.stabilizationCount = 0
+		s.consistency.Store(strong)
 	}
 }
