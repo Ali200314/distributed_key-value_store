@@ -45,11 +45,11 @@ func main() {
 	fsm := store.NewFSM()
 	s := store.New(fsm)
 	hasState, err := raft.HasExistingState(logStore, logStore, snapshots)
-	addr, err := net.ResolveTCPAddr("tcp", flags.grpcPort)
+	addr, err := net.ResolveTCPAddr("tcp", flags.raftAddr)
 	if err != nil {
 		panic(err)
 	}
-	transport, err := raft.NewTCPTransport(flags.grpcPort, addr, 3, 10*time.Second, os.Stderr)
+	transport, err := raft.NewTCPTransport(flags.raftAddr, addr, 3, 10*time.Second, os.Stderr)
 	if err != nil {
 		panic(err)
 	}
@@ -71,7 +71,7 @@ func main() {
 	}
 	if !hasState && flags.bootstrap {
 		bootstrapCfg := raft.Configuration{Servers: []raft.Server{
-			{ID: cfg.LocalID, Address: raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.grpcPort))},
+			{ID: cfg.LocalID, Address: raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.raftAddr))},
 		}}
 		if err := r.BootstrapCluster(bootstrapCfg).Error(); err != nil {
 			panic(err)
@@ -80,13 +80,13 @@ func main() {
 	if !hasState && flags.leaderAddr != "" {
 		payload, err := json.Marshal(map[string]string{
 			"id":   strconv.Itoa(flags.id),
-			"addr": fmt.Sprintf("127.0.0.1:%d", flags.grpcPort),
+			"addr": fmt.Sprintf("127.0.0.1:%d", flags.raftAddr),
 		})
 		if err != nil {
 			panic(err)
 		}
 		client := &http.Client{}
-		req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/voter", flags.leaderAddr), bytes.NewReader(payload))
+		req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://%s/voter", flags.leaderAddr), bytes.NewReader(payload))
 		if err != nil {
 			panic(err)
 		}
@@ -104,16 +104,16 @@ func main() {
 
 func parseFlags() flags {
 	id := flag.Int("id", 0, "Node ID")
-	grpcPort := flag.String("grpc-port", "", "GRPC listening port")
+	raftAddr := flag.String("raft-addr", "", "raft address")
 	httpPort := flag.Int("http-port", 0, "HTTP listening port")
-	leaderAddr := flag.String("leader-address", "", "leader address")
+	leaderAddr := flag.String("leader-addr", "", "leader address")
 	bootstrap := flag.Bool("bootstrap", false, "bootstrap")
 	flag.Parse()
 
 	if *id == 0 {
 		log.Fatal("No id specified")
 	}
-	if *grpcPort == "" {
+	if *raftAddr == "" {
 		log.Fatal("No GRPC port specified")
 	}
 	if *httpPort == 0 {
@@ -121,7 +121,7 @@ func parseFlags() flags {
 	}
 	return flags{
 		id:         *id,
-		grpcPort:   *grpcPort,
+		raftAddr:   *raftAddr,
 		httpPort:   *httpPort,
 		leaderAddr: *leaderAddr,
 		bootstrap:  *bootstrap,
@@ -130,7 +130,7 @@ func parseFlags() flags {
 
 type flags struct {
 	id         int
-	grpcPort   string
+	raftAddr   string
 	httpPort   int
 	leaderAddr string
 	bootstrap  bool
