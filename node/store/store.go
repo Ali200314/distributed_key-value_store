@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -28,19 +27,18 @@ type Store interface {
 	Update(string, string) error
 	NodeAddresses() []string
 	LeaderAddress() string
-	SetRaft(r *raft.Raft)
 	AddVoter(id, addr string) error
 }
 
 type store struct {
 	raft *raft.Raft
-	mtx  sync.Mutex
 	fsm  *Fsm
 }
 
-func New(f *Fsm) Store {
+func New(f *Fsm, raft *raft.Raft) Store {
 	return &store{
-		fsm: f,
+		fsm:  f,
+		raft: raft,
 	}
 }
 
@@ -61,23 +59,23 @@ func (s *store) Create(key string, val string) error {
 }
 
 func (s *store) Read(key string, cons consistency) (string, error) {
-	if s.raft.State() != raft.Leader && cons == ConsistencyStrong {
-		return "", errors.New("strong consistency not possible for follower")
-	}
-	if s.raft.State() == raft.Leader && cons == ConsistencyStrong {
+	if cons == ConsistencyStrong {
+		if s.raft.State() != raft.Leader {
+			return "", errors.New("strong consistency not possible for follower")
+		}
 		if err := s.raft.VerifyLeader().Error(); err != nil {
 			return "", err
 		}
 		targetIdx := s.raft.LastIndex()
-		for {
-			if s.raft.AppliedIndex() >= targetIdx {
-				break
+		deadline := time.Now().Add(2 * time.Second)
+		for s.raft.AppliedIndex() < targetIdx {
+			if time.Now().After(deadline) {
+				return "", errors.New("timed out waiting for FSM apply")
 			}
+			time.Sleep(time.Millisecond)
 		}
 	}
 
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
 	return s.fsm.Read(key), nil
 }
 
@@ -132,8 +130,4 @@ func (s *store) LeaderAddress() string {
 func (s *store) AddVoter(id, addr string) error {
 	f := s.raft.AddVoter(raft.ServerID(id), raft.ServerAddress(addr), 0, 0)
 	return f.Error()
-}
-
-func (s *store) SetRaft(r *raft.Raft) {
-	s.raft = r
 }

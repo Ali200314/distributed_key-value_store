@@ -54,9 +54,10 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	}
 	if val == "" {
 		w.WriteHeader(http.StatusNotFound)
-	} else {
-		w.WriteHeader(http.StatusOK)
+		return
 	}
+
+	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(val); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -136,9 +137,11 @@ func (h *HTTPServer) AddVoter(w http.ResponseWriter, req *http.Request) {
 	err := json.NewDecoder(req.Body).Decode(&v)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
 	}
 	if err := h.store.AddVoter(v.Id, v.Addr); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

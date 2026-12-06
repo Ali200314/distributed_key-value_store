@@ -42,9 +42,10 @@ func main() {
 		log.Fatalf("unable to create bolt store: %v", err)
 	}
 	defer logStore.Close()
-	fsm := store.NewFSM()
-	s := store.New(fsm)
 	hasState, err := raft.HasExistingState(logStore, logStore, snapshots)
+	if err != nil {
+		panic(err)
+	}
 	addr, err := net.ResolveTCPAddr("tcp", flags.raftAddr)
 	if err != nil {
 		panic(err)
@@ -56,7 +57,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("unable to check for existing raft state: %v", err)
 	}
-
+	fsm := store.NewFSM()
 	r, err := raft.NewRaft(
 		cfg,
 		fsm,
@@ -65,13 +66,13 @@ func main() {
 		snapshots,
 		transport,
 	)
-	s.SetRaft(r)
+	s := store.New(fsm, r)
 	if err != nil {
 		log.Fatalf("unable to create raft node: %v", err)
 	}
 	if !hasState && flags.bootstrap {
 		bootstrapCfg := raft.Configuration{Servers: []raft.Server{
-			{ID: cfg.LocalID, Address: raft.ServerAddress(fmt.Sprintf("127.0.0.1:%d", flags.raftAddr))},
+			{ID: cfg.LocalID, Address: raft.ServerAddress(flags.raftAddr)},
 		}}
 		if err := r.BootstrapCluster(bootstrapCfg).Error(); err != nil {
 			panic(err)
@@ -80,7 +81,7 @@ func main() {
 	if !hasState && flags.leaderAddr != "" {
 		payload, err := json.Marshal(map[string]string{
 			"id":   strconv.Itoa(flags.id),
-			"addr": fmt.Sprintf("127.0.0.1:%d", flags.raftAddr),
+			"addr": flags.raftAddr,
 		})
 		if err != nil {
 			panic(err)
