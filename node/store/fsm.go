@@ -56,7 +56,7 @@ func (f *Fsm) Apply(l *raft.Log) interface{} {
 	defer f.mtx.Unlock()
 	if cmd.Operation == _delete {
 		delete(f.values, cmd.Key)
-	} else if cmd.Operation == _set {
+	} else if cmd.Operation == _put {
 		f.values[cmd.Key] = cmd.Value
 	} else {
 		log.Fatal("unknown operation")

@@ -13,7 +13,7 @@ var _raftTimeout = 5 * time.Minute
 type consistency = string
 
 const (
-	_set    = "set"
+	_put    = "put"
 	_delete = "delete"
 
 	ConsistencyStrong   consistency = "strong"
@@ -21,10 +21,9 @@ const (
 )
 
 type Store interface {
-	Create(string, string) error
 	Read(string, consistency) (string, error)
 	Delete(string) error
-	Update(string, string) error
+	Put(string, string) error
 	NodeAddresses() []string
 	LeaderAddress() string
 	AddVoter(id, addr string) error
@@ -40,22 +39,6 @@ func New(f *Fsm, raft *raft.Raft) Store {
 		fsm:  f,
 		raft: raft,
 	}
-}
-
-func (s *store) Create(key string, val string) error {
-	if s.raft.State() != raft.Leader {
-		return errors.New("follower unable to create")
-	}
-	cmd := command{
-		Operation: _set,
-		Key:       key,
-		Value:     val,
-	}
-	cmdMarshaled, err := json.Marshal(cmd)
-	if err != nil {
-		return errors.New("unable to marshal command")
-	}
-	return s.raft.Apply(cmdMarshaled, _raftTimeout).Error()
 }
 
 func (s *store) Read(key string, cons consistency) (string, error) {
@@ -94,12 +77,12 @@ func (s *store) Delete(key string) error {
 	return s.raft.Apply(cmdMarshaled, _raftTimeout).Error()
 }
 
-func (s *store) Update(key string, val string) error {
+func (s *store) Put(key string, val string) error {
 	if s.raft.State() != raft.Leader {
 		return errors.New("follower unable to update")
 	}
 	cmd := command{
-		Operation: _set,
+		Operation: _put,
 		Key:       key,
 		Value:     val,
 	}

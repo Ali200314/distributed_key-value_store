@@ -27,7 +27,8 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /values/{key}", h.Read)
 	mux.HandleFunc("DELETE /values", h.Delete)
-	mux.HandleFunc("POST /values", h.Create)
+	mux.HandleFunc("PUT /values", h.Put)
+
 	mux.HandleFunc("GET /nodes", h.getNodes)
 	mux.HandleFunc("POST /voter", h.AddVoter)
 	mux.Handle("GET /metrics", promhttp.Handler())
@@ -64,20 +65,6 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-func (h *HTTPServer) Create(w http.ResponseWriter, req *http.Request) {
-	b := &body{}
-	err := json.NewDecoder(req.Body).Decode(b)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	if err := h.store.Create(b.Key, b.Value); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
 	key := req.URL.Query().Get("key")
 	if key == "" {
@@ -91,7 +78,7 @@ func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *HTTPServer) Update(w http.ResponseWriter, req *http.Request) {
+func (h *HTTPServer) Put(w http.ResponseWriter, req *http.Request) {
 	b := &body{}
 	err := json.NewDecoder(req.Body).Decode(b)
 	if err != nil {

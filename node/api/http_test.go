@@ -180,7 +180,7 @@ func TestUpdateSuccessReturns204(t *testing.T) {
 	reqBody, _ := json.Marshal(map[string]string{"key": "key1", "value": "value2"})
 	req := httptest.NewRequest(http.MethodPut, "/values", bytes.NewReader(reqBody))
 	rec := httptest.NewRecorder()
-	h.Update(rec, req)
+	h.Put(rec, req)
 
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("Expected status 204, got: %d", rec.Code)
