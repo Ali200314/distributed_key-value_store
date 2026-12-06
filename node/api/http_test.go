@@ -8,28 +8,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/hashicorp/raft"
 )
 
 type fakeStore struct {
 	readVal        string
 	readErr        error
-	createErr      error
+	putErr         error
 	deleteErr      error
-	updateErr      error
 	addVoterErr    error
 	addresses      []string
 	leaderAddr     string
 	gotKey         string
 	gotValue       string
 	gotConsistency string
-}
-
-func (f *fakeStore) Create(key, val string) error {
-	f.gotKey = key
-	f.gotValue = val
-	return f.createErr
 }
 
 func (f *fakeStore) Read(key string, cons string) (string, error) {
@@ -43,15 +34,14 @@ func (f *fakeStore) Delete(key string) error {
 	return f.deleteErr
 }
 
-func (f *fakeStore) Update(key, val string) error {
+func (f *fakeStore) Put(key, val string) error {
 	f.gotKey = key
 	f.gotValue = val
-	return f.updateErr
+	return f.putErr
 }
 
 func (f *fakeStore) NodeAddresses() []string        { return f.addresses }
 func (f *fakeStore) LeaderAddress() string          { return f.leaderAddr }
-func (f *fakeStore) SetRaft(r *raft.Raft)           {}
 func (f *fakeStore) AddVoter(id, addr string) error { return f.addVoterErr }
 
 func TestReadReturnsValue(t *testing.T) {
@@ -129,12 +119,12 @@ func TestReadStoreErrorReturns500(t *testing.T) {
 	}
 }
 
-func TestCreateSuccessReturns204(t *testing.T) {
+func TestPutSuccessReturns204(t *testing.T) {
 	fs := &fakeStore{}
 	h := NewHTTPServer(fs)
 
 	reqBody, _ := json.Marshal(map[string]string{"key": "key1", "value": "value1"})
-	req := httptest.NewRequest(http.MethodPost, "/values", bytes.NewReader(reqBody))
+	req := httptest.NewRequest(http.MethodPut, "/values", bytes.NewReader(reqBody))
 	rec := httptest.NewRecorder()
 	h.Handler().ServeHTTP(rec, req)
 
@@ -142,15 +132,15 @@ func TestCreateSuccessReturns204(t *testing.T) {
 		t.Errorf("Expected status 204, got: %d", rec.Code)
 	}
 	if fs.gotKey != "key1" || fs.gotValue != "value1" {
-		t.Errorf("Expected store.Create called with (%q, %q), got (%q, %q)", "key1", "value1", fs.gotKey, fs.gotValue)
+		t.Errorf("Expected store.Put called with (%q, %q), got (%q, %q)", "key1", "value1", fs.gotKey, fs.gotValue)
 	}
 }
 
-func TestCreateInvalidJSONReturns400(t *testing.T) {
+func TestPutInvalidJSONReturns400(t *testing.T) {
 	fs := &fakeStore{}
 	h := NewHTTPServer(fs)
 
-	req := httptest.NewRequest(http.MethodPost, "/values", bytes.NewReader([]byte("not json")))
+	req := httptest.NewRequest(http.MethodPut, "/values", bytes.NewReader([]byte("not json")))
 	rec := httptest.NewRecorder()
 	h.Handler().ServeHTTP(rec, req)
 
@@ -159,34 +149,17 @@ func TestCreateInvalidJSONReturns400(t *testing.T) {
 	}
 }
 
-func TestCreateStoreErrorReturns500(t *testing.T) {
-	fs := &fakeStore{createErr: errors.New("err1")}
+func TestPutStoreErrorReturns500(t *testing.T) {
+	fs := &fakeStore{putErr: errors.New("err1")}
 	h := NewHTTPServer(fs)
 
 	reqBody, _ := json.Marshal(map[string]string{"key": "key1", "value": "value1"})
-	req := httptest.NewRequest(http.MethodPost, "/values", bytes.NewReader(reqBody))
+	req := httptest.NewRequest(http.MethodPut, "/values", bytes.NewReader(reqBody))
 	rec := httptest.NewRecorder()
 	h.Handler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got: %d", rec.Code)
-	}
-}
-
-func TestUpdateSuccessReturns204(t *testing.T) {
-	fs := &fakeStore{}
-	h := NewHTTPServer(fs)
-
-	reqBody, _ := json.Marshal(map[string]string{"key": "key1", "value": "value2"})
-	req := httptest.NewRequest(http.MethodPut, "/values", bytes.NewReader(reqBody))
-	rec := httptest.NewRecorder()
-	h.Put(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("Expected status 204, got: %d", rec.Code)
-	}
-	if fs.gotKey != "key1" || fs.gotValue != "value2" {
-		t.Errorf("Expected store.Update called with (%q, %q), got (%q, %q)", "key1", "value2", fs.gotKey, fs.gotValue)
 	}
 }
 
