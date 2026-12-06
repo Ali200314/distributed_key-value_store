@@ -1,6 +1,8 @@
-package gateway
+package latency
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestLatencyWindowRecordAndPercentile(t *testing.T) {
 	f := NewLatencyWindow()

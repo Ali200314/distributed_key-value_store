@@ -1,4 +1,4 @@
-package gateway
+package latency
 
 import (
 	"container/ring"
@@ -8,24 +8,24 @@ import (
 	"github.com/HdrHistogram/hdrhistogram-go"
 )
 
-type latencyWindow struct {
+type LatencyWindow struct {
 	mtx    sync.Mutex
 	bucket *ring.Ring
 }
 
-func NewLatencyWindow() *latencyWindow {
+func NewLatencyWindow() *LatencyWindow {
 	r := ring.New(60)
 	for range 60 {
 		r.Value = hdrhistogram.New(1, 50_000, 3)
 		r = r.Next()
 	}
-	return &latencyWindow{
+	return &LatencyWindow{
 		bucket: r,
 	}
 
 }
 
-func (l *latencyWindow) Record(latencyMs int64) error {
+func (l *LatencyWindow) Record(latencyMs int64) error {
 	now := time.Now().UnixMilli()
 
 	l.mtx.Lock()
@@ -43,7 +43,7 @@ func (l *latencyWindow) Record(latencyMs int64) error {
 	return bucket.RecordValue(latencyMs)
 }
 
-func (l *latencyWindow) PercentileMs(percentile float64) int64 {
+func (l *LatencyWindow) PercentileMs(percentile float64) int64 {
 	l.mtx.Lock()
 	defer l.mtx.Unlock()
 

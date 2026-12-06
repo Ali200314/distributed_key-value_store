@@ -2,17 +2,19 @@ package main
 
 import (
 	"context"
-	"gateway"
+	"gateway/api"
+	"gateway/consistency"
+	"gateway/latency"
 	"log"
 	"net/http"
 )
 
 func main() {
-	latencyWindow := gateway.NewLatencyWindow()
-	c := gateway.NewConsistency(latencyWindow, 100, 50)
+	latencyWindow := latency.NewLatencyWindow()
+	c := consistency.NewConsistency(latencyWindow, 100, 50)
 	c.StartHeartbeat(context.Background())
 	httpClient := &http.Client{}
-	serv := gateway.NewHTTPServer(
+	serv := api.NewHTTPServer(
 		latencyWindow,
 		httpClient,
 		c,

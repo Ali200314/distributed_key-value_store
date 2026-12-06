@@ -1,8 +1,11 @@
-package gateway
+package api
 
 import (
 	"bytes"
 	"encoding/json"
+	"gateway"
+	"gateway/consistency"
+	"gateway/latency"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +14,8 @@ import (
 )
 
 func newTestGatewayServer(leaderAddr string, nodeAddrs []string, cons int64) *HTTPServer {
-	window := NewLatencyWindow()
-	c := NewConsistency(window, 500, 100)
+	window := latency.NewLatencyWindow()
+	c := consistency.NewConsistency(window, 500, 100)
 	c.consistency.Store(cons)
 	return NewHTTPServer(window, &http.Client{}, c, nodeAddrs, leaderAddr)
 }
@@ -27,7 +30,7 @@ func TestReadStrongConsistencyForwardsToLeader(t *testing.T) {
 	defer backend.Close()
 	leaderAddr := strings.TrimPrefix(backend.URL, "http://")
 
-	h := newTestGatewayServer(leaderAddr, nil, strong)
+	h := newTestGatewayServer(leaderAddr, nil, gateway.strong)
 
 	req := httptest.NewRequest(http.MethodGet, "/values/key1", nil)
 	req.SetPathValue("key", "key1")
@@ -55,7 +58,7 @@ func TestReadEventualConsistencyForwardsToNextNodeWithoutConsistencyParam(t *tes
 	defer backend.Close()
 	nodeAddr := strings.TrimPrefix(backend.URL, "http://")
 
-	h := newTestGatewayServer("a0", []string{nodeAddr}, eventual)
+	h := newTestGatewayServer("a0", []string{nodeAddr}, gateway.eventual)
 
 	req := httptest.NewRequest(http.MethodGet, "/values/key1", nil)
 	req.SetPathValue("key", "key1")
@@ -71,7 +74,7 @@ func TestReadEventualConsistencyForwardsToNextNodeWithoutConsistencyParam(t *tes
 }
 
 func TestReadMissingKeyReturns400(t *testing.T) {
-	h := newTestGatewayServer("a0", nil, strong)
+	h := newTestGatewayServer("a0", nil, gateway.strong)
 
 	req := httptest.NewRequest(http.MethodGet, "/values/", nil)
 	req.SetPathValue("key", "")
@@ -94,7 +97,7 @@ func TestCreateForwardsToLeader(t *testing.T) {
 	defer backend.Close()
 	leaderAddr := strings.TrimPrefix(backend.URL, "http://")
 
-	h := newTestGatewayServer(leaderAddr, nil, strong)
+	h := newTestGatewayServer(leaderAddr, nil, gateway.strong)
 
 	reqBody, _ := json.Marshal(map[string]string{"key": "key1", "value": "value1"})
 	req := httptest.NewRequest(http.MethodPost, "/values", bytes.NewReader(reqBody))
@@ -115,7 +118,7 @@ func TestCreateForwardsToLeader(t *testing.T) {
 }
 
 func TestCreateMissingKeyReturns400(t *testing.T) {
-	h := newTestGatewayServer("a0", nil, strong)
+	h := newTestGatewayServer("a0", nil, gateway.strong)
 
 	reqBody, _ := json.Marshal(map[string]string{"key": "", "value": "value1"})
 	req := httptest.NewRequest(http.MethodPost, "/values", bytes.NewReader(reqBody))
@@ -136,7 +139,7 @@ func TestDeleteForwardsToLeader(t *testing.T) {
 	defer backend.Close()
 	leaderAddr := strings.TrimPrefix(backend.URL, "http://")
 
-	h := newTestGatewayServer(leaderAddr, nil, strong)
+	h := newTestGatewayServer(leaderAddr, nil, gateway.strong)
 
 	req := httptest.NewRequest(http.MethodDelete, "/values/key1", nil)
 	req.SetPathValue("key", "key1")
@@ -152,7 +155,7 @@ func TestDeleteForwardsToLeader(t *testing.T) {
 }
 
 func TestDeleteMissingKeyReturns400(t *testing.T) {
-	h := newTestGatewayServer("a0", nil, strong)
+	h := newTestGatewayServer("a0", nil, gateway.strong)
 
 	req := httptest.NewRequest(http.MethodDelete, "/values/", nil)
 	req.SetPathValue("key", "")
@@ -165,7 +168,7 @@ func TestDeleteMissingKeyReturns400(t *testing.T) {
 }
 
 func TestNextRoundRobinsAcrossAddresses(t *testing.T) {
-	h := newTestGatewayServer("a0", []string{"a1", "a2", "a3"}, eventual)
+	h := newTestGatewayServer("a0", []string{"a1", "a2", "a3"}, gateway.eventual)
 
 	got := []string{h.next(), h.next(), h.next(), h.next()}
 	want := []string{"a1", "a2", "a3", "a1"}

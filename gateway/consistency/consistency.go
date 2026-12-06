@@ -1,31 +1,32 @@
-package gateway
+package consistency
 
 import (
 	"context"
 	"fmt"
+	"gateway/latency"
 	"sync/atomic"
 	"time"
 )
 
 const (
-	strong   int64 = 0
-	eventual int64 = 1
+	Strong   int64 = 0
+	Eventual int64 = 1
 )
 
-type consistency struct {
-	latencyWindow  *latencyWindow
+type Consistency struct {
+	latencyWindow  *latency.LatencyWindow
 	shutdown       chan bool
 	latencyUpperTH int64
 	latencyLowerTH int64
-	consistency    atomic.Int64
+	Consistency    atomic.Int64
 }
 
 func NewConsistency(
-	latencyWindow *latencyWindow,
+	latencyWindow *latency.LatencyWindow,
 	latencyUpperTH int64,
 	latencyLowerTH int64,
-) *consistency {
-	return &consistency{
+) *Consistency {
+	return &Consistency{
 		latencyWindow:  latencyWindow,
 		shutdown:       make(chan bool, 1),
 		latencyUpperTH: latencyUpperTH,
@@ -33,7 +34,7 @@ func NewConsistency(
 	}
 }
 
-func (s *consistency) StartHeartbeat(ctx context.Context) {
+func (s *Consistency) StartHeartbeat(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
@@ -49,30 +50,30 @@ func (s *consistency) StartHeartbeat(ctx context.Context) {
 	}()
 }
 
-func (s *consistency) StopHeartbeat() {
+func (s *Consistency) StopHeartbeat() {
 	s.shutdown <- true
 }
 
-func (s *consistency) handleHeartBeat(ctx context.Context) {
+func (s *Consistency) handleHeartBeat(ctx context.Context) {
 
 	p99 := s.latencyWindow.PercentileMs(99.0)
 
 	fmt.Printf("p99 latency: %d", p99)
 	fmt.Println()
-	cons := s.consistency.Load()
+	cons := s.Consistency.Load()
 
 	if p99 > s.latencyUpperTH {
-		if cons != eventual {
+		if cons != Eventual {
 			fmt.Println("consistency changed to eventual")
-			s.consistency.Store(eventual)
+			s.Consistency.Store(Eventual)
 		}
 		return
 	}
 
 	if p99 < s.latencyLowerTH {
-		if cons != strong {
+		if cons != Strong {
 			fmt.Println("consistency changed to strong")
-			s.consistency.Store(strong)
+			s.Consistency.Store(Strong)
 		}
 	}
 }

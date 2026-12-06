@@ -1,9 +1,11 @@
-package gateway
+package api
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"gateway/consistency"
+	"gateway/latency"
 	"io"
 	"maps"
 	"net/http"
@@ -12,15 +14,15 @@ import (
 )
 
 type HTTPServer struct {
-	latencyWindow *latencyWindow
+	latencyWindow *latency.LatencyWindow
 	httpClient    *http.Client
 	nodeAddresses []string
 	leaderAddress string
-	consistency   *consistency
+	consistency   *consistency.Consistency
 	index         atomic.Int64
 }
 
-func NewHTTPServer(latencyWindow *latencyWindow, httpClient *http.Client, consistency *consistency, nodeAddresses []string, leaderAddress string) *HTTPServer {
+func NewHTTPServer(latencyWindow *latency.LatencyWindow, httpClient *http.Client, consistency *consistency.Consistency, nodeAddresses []string, leaderAddress string) *HTTPServer {
 	return &HTTPServer{
 		latencyWindow: latencyWindow,
 		httpClient:    httpClient,
@@ -57,13 +59,13 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	}
 
 	addr := h.leaderAddress
-	cons := h.consistency.consistency.Load()
-	if cons == eventual {
+	cons := h.consistency.Consistency.Load()
+	if cons == consistency.Eventual {
 		addr = h.next()
 	}
 	url := fmt.Sprintf("http://%s/values/%s", addr, key)
 	if addr == h.leaderAddress {
-		if cons == eventual {
+		if cons == consistency.Eventual {
 			url += "?consistency=eventual"
 		} else {
 			url += "?consistency=strong"
@@ -81,7 +83,7 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	}
 	defer resp.Body.Close()
 	consStr := "strong"
-	if cons == eventual {
+	if cons == consistency.Eventual {
 		consStr = "eventual"
 	}
 	w.Header().Add("consistency", consStr)
