@@ -18,7 +18,7 @@ func TestFsmReadMissingKeyReturnsEmptyString(t *testing.T) {
 
 func TestFsmApplySetStoresValue(t *testing.T) {
 	f := NewFSM()
-	f.Apply(&raft.Log{Data: []byte(`{"Operation":"set","Key":"read","Value":"Testing"}`)})
+	f.Apply(&raft.Log{Data: []byte(`{"Operation":"put","Key":"read","Value":"Testing"}`)})
 	got := f.Read("read")
 	if got != "Testing" {
 		t.Errorf("Expected 'Testing' for key 'read', got: %s", got)
@@ -27,7 +27,7 @@ func TestFsmApplySetStoresValue(t *testing.T) {
 
 func TestFsmApplyDeleteRemovesValue(t *testing.T) {
 	f := NewFSM()
-	f.Apply(&raft.Log{Data: []byte(`{"Operation":"set","Key":"read","Value":"Testing"}`)})
+	f.Apply(&raft.Log{Data: []byte(`{"Operation":"put","Key":"read","Value":"Testing"}`)})
 	f.Apply(&raft.Log{Data: []byte(`{"Operation":"delete","Key":"read"}`)})
 	got := f.Read("read")
 	if got != "" {

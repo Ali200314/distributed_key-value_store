@@ -85,7 +85,7 @@ func (h *HTTPServer) Put(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if err := h.store.Update(b.Key, b.Value); err != nil {
+	if err := h.store.Put(b.Key, b.Value); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
