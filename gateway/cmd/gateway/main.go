@@ -9,7 +9,7 @@ import (
 
 func main() {
 	latencyWindow := gateway.NewLatencyWindow()
-	c := gateway.NewConsistency(latencyWindow, 200, 100)
+	c := gateway.NewConsistency(latencyWindow, 100, 50)
 	c.StartHeartbeat(context.Background())
 	httpClient := &http.Client{}
 	serv := gateway.NewHTTPServer(

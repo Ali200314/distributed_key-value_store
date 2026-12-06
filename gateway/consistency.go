@@ -59,13 +59,20 @@ func (s *consistency) handleHeartBeat(ctx context.Context) {
 
 	fmt.Printf("p99 latency: %d", p99)
 	fmt.Println()
+	cons := s.consistency.Load()
 
 	if p99 > s.latencyUpperTH {
-		s.consistency.Store(eventual)
+		if cons != eventual {
+			fmt.Println("consistency changed to eventual")
+			s.consistency.Store(eventual)
+		}
 		return
 	}
 
 	if p99 < s.latencyLowerTH {
-		s.consistency.Store(strong)
+		if cons != strong {
+			fmt.Println("consistency changed to strong")
+			s.consistency.Store(strong)
+		}
 	}
 }

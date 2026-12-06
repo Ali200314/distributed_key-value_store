@@ -14,8 +14,8 @@ type latencyWindow struct {
 }
 
 func NewLatencyWindow() *latencyWindow {
-	r := ring.New(30)
-	for range 30 {
+	r := ring.New(60)
+	for range 60 {
 		r.Value = hdrhistogram.New(1, 50_000, 3)
 		r = r.Next()
 	}
@@ -47,7 +47,7 @@ func (l *latencyWindow) PercentileMs(percentile float64) int64 {
 	l.mtx.Lock()
 	defer l.mtx.Unlock()
 
-	lookback := time.Now().Add(-30 * time.Second).UnixMilli()
+	lookback := time.Now().Add(-1 * time.Minute).UnixMilli()
 
 	histogram := hdrhistogram.New(1, 50_000, 3)
 	for i := 0; i < l.bucket.Len(); i++ {

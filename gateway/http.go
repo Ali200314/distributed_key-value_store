@@ -39,8 +39,7 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /values/{key}", h.Read)
 	mux.HandleFunc("DELETE /values", h.Delete)
-	mux.HandleFunc("POST /values", h.Create)
-	mux.HandleFunc("PUT /values", h.Update)
+	mux.HandleFunc("PUT /values", h.Put)
 	return mux
 }
 
@@ -81,11 +80,16 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	consStr := "strong"
+	if cons == eventual {
+		consStr = "eventual"
+	}
+	w.Header().Add("consistency", consStr)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
 
-func (h *HTTPServer) forwardJSON(w http.ResponseWriter, req *http.Request, method string) {
+func (h *HTTPServer) Put(w http.ResponseWriter, req *http.Request) {
 	b := &body{}
 	if err := json.NewDecoder(req.Body).Decode(b); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -102,7 +106,7 @@ func (h *HTTPServer) forwardJSON(w http.ResponseWriter, req *http.Request, metho
 		return
 	}
 
-	r, err := http.NewRequestWithContext(req.Context(), method, fmt.Sprintf("http://%s/values", h.leaderAddress), bytes.NewReader(payload))
+	r, err := http.NewRequestWithContext(req.Context(), http.MethodPut, fmt.Sprintf("http://%s/values", h.leaderAddress), bytes.NewReader(payload))
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -118,14 +122,6 @@ func (h *HTTPServer) forwardJSON(w http.ResponseWriter, req *http.Request, metho
 	maps.Copy(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
-}
-
-func (h *HTTPServer) Create(w http.ResponseWriter, req *http.Request) {
-	h.forwardJSON(w, req, http.MethodPost)
-}
-
-func (h *HTTPServer) Update(w http.ResponseWriter, req *http.Request) {
-	h.forwardJSON(w, req, http.MethodPut)
 }
 
 func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
@@ -151,7 +147,8 @@ func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
+
 func (h *HTTPServer) next() string {
-	i := h.index.Add(1) - 1
+	i := h.index.Add(1)
 	return h.nodeAddresses[i%int64(len(h.nodeAddresses))]
 }
