@@ -99,6 +99,7 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 		consStr = "eventual"
 	}
 	w.Header().Set("consistency", consStr)
+	w.Header().Set("node-address", addr)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
