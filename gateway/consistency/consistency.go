@@ -36,7 +36,7 @@ func NewConsistency(
 
 func (s *Consistency) StartHeartbeat(ctx context.Context) {
 	go func() {
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 
 		for {
