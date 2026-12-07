@@ -22,6 +22,10 @@ type HTTPServer struct {
 	index         atomic.Int64
 }
 
+type value struct {
+	Value string `json:"value"`
+}
+
 func NewHTTPServer(latencyWindow *latency.LatencyWindow, httpClient *http.Client, consistency *consistency.Consistency, nodeAddresses []string, leaderAddress string) *HTTPServer {
 	return &HTTPServer{
 		latencyWindow: latencyWindow,
@@ -32,16 +36,11 @@ func NewHTTPServer(latencyWindow *latency.LatencyWindow, httpClient *http.Client
 	}
 }
 
-type body struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
 func (h *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /values/{key}", h.Read)
-	mux.HandleFunc("DELETE /values", h.Delete)
-	mux.HandleFunc("PUT /values", h.Put)
+	mux.HandleFunc("DELETE /values/{key}", h.Delete)
+	mux.HandleFunc("PUT /values/{key}", h.Put)
 	return mux
 }
 
@@ -58,8 +57,21 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	addr := h.leaderAddress
 	cons := h.consistency.Consistency.Load()
+
+	switch req.URL.Query().Get("consistency") {
+	case "":
+	case "strong":
+		cons = consistency.Strong
+	case "eventual":
+		cons = consistency.Eventual
+	default:
+		http.Error(w, "invalid consistency parameter",
+			http.StatusBadRequest)
+		return
+	}
+
+	addr := h.leaderAddress
 	if cons == consistency.Eventual {
 		addr = h.next()
 	}
@@ -86,29 +98,30 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 	if cons == consistency.Eventual {
 		consStr = "eventual"
 	}
-	w.Header().Add("consistency", consStr)
+	w.Header().Set("consistency", consStr)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
 
 func (h *HTTPServer) Put(w http.ResponseWriter, req *http.Request) {
-	b := &body{}
-	if err := json.NewDecoder(req.Body).Decode(b); err != nil {
+	key := req.PathValue("key")
+	if key == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if b.Key == "" {
+	val := &value{}
+	if err := json.NewDecoder(req.Body).Decode(val); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	payload, err := json.Marshal(b)
+	payload, err := json.Marshal(val)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 
-	r, err := http.NewRequestWithContext(req.Context(), http.MethodPut, fmt.Sprintf("http://%s/values", h.leaderAddress), bytes.NewReader(payload))
+	r, err := http.NewRequestWithContext(req.Context(), http.MethodPut, fmt.Sprintf("http://%s/values/%s", h.leaderAddress, key), bytes.NewReader(payload))
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return

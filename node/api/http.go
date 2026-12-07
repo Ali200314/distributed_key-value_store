@@ -18,16 +18,15 @@ func NewHTTPServer(store store.Store) *HTTPServer {
 	}
 }
 
-type body struct {
-	Key   string `json:"key"`
+type value struct {
 	Value string `json:"value"`
 }
 
 func (h *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /values/{key}", h.Read)
-	mux.HandleFunc("DELETE /values", h.Delete)
-	mux.HandleFunc("PUT /values", h.Put)
+	mux.HandleFunc("DELETE /values/{key}", h.Delete)
+	mux.HandleFunc("PUT /values/{key}", h.Put)
 
 	mux.HandleFunc("GET /nodes", h.getNodes)
 	mux.HandleFunc("POST /voter", h.AddVoter)
@@ -66,7 +65,7 @@ func (h *HTTPServer) Read(w http.ResponseWriter, req *http.Request) {
 }
 
 func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
-	key := req.URL.Query().Get("key")
+	key := req.PathValue("key")
 	if key == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -79,13 +78,18 @@ func (h *HTTPServer) Delete(w http.ResponseWriter, req *http.Request) {
 }
 
 func (h *HTTPServer) Put(w http.ResponseWriter, req *http.Request) {
-	b := &body{}
-	err := json.NewDecoder(req.Body).Decode(b)
+	key := req.PathValue("key")
+	if key == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	val := &value{}
+	err := json.NewDecoder(req.Body).Decode(val)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if err := h.store.Put(b.Key, b.Value); err != nil {
+	if err := h.store.Put(key, val.Value); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
