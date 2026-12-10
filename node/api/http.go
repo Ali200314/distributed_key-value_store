@@ -4,8 +4,6 @@ import (
 	"distributedkvstore/store"
 	"encoding/json"
 	"net/http"
-
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type HTTPServer struct {
@@ -30,7 +28,6 @@ func (h *HTTPServer) Handler() http.Handler {
 
 	mux.HandleFunc("GET /nodes", h.getNodes)
 	mux.HandleFunc("POST /voter", h.AddVoter)
-	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /leader", h.getLeader)
 	return mux
 }
